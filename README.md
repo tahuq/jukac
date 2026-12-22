@@ -1,110 +1,57 @@
-# jukac
+# nokic
 
-Lint-style iso trace checks for monetary amounts, implemented in Python with zero dependencies.
+Shell history deduplication tool: nokic cleans a bash or zsh history file while keeping the newest occurrence of every command.
 
-Iso trace checks for monetary amounts (python, single file, no dependencies)
+## Why bother
 
+Reverse search is only as good as the list behind it. After a year, half of it is `ls`, `cd ..` and the same failed build typed nine times. The built in ignore options help from today onward but do not clean what is already there.
 
-## Documentation
-
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about iso trace
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/tahuq/jukac/releases) and [wiki](https://github.com/tahuq/jukac/wiki)
-
-## Quick start
+## Usage
 
 ```sh
-python -m jukac sample.money
+nokic ~/.zsh_history --dry-run
+nokic ~/.bash_history --drop '^(ls|pwd|clear)$'
+nokic --merge ~/laptop_history ~/.zsh_history
 ```
 
-From code:
+A timestamped backup is written before anything changes.
 
-```python
-from main import run
+## Formats it understands
 
-code = run(["--json", "sample.money"])
-raise SystemExit(code)
-```
+The zsh extended format stores a start time and duration before each command, and bash can store a comment line with the epoch. Both are preserved, and multi line commands stay joined. zsh also encodes some non ASCII bytes with a meta character; nokic decodes it for matching and writes it back unchanged, a detail that naive scripts get wrong and that turns accented filenames into garbage.
 
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+## What counts as a duplicate
 
-## The problem
+By default, lines that differ only in trailing whitespace are the same. `--collapse` also treats runs of spaces as one, except inside quotes. Case is never folded, since `-r` and `-R` are different requests.
 
-Edge cases drive this project. Example one: rounding rules (half-even vs half-up) change totals. Example two: ISO 4217 codes change when currencies are redenominated.
+## Secrets
 
-## Setup
+`--scrub` removes commands that appear to carry credentials, such as an `Authorization` header passed to curl or a password flag with a value. The dry run lists matches with the secret part masked. This is a convenience and not an audit; anything that was typed should be assumed to have been readable and rotated if it mattered.
 
-```sh
-pip install git+https://github.com/tahuq/jukac
-```
+## Concurrency
 
-Zero dependencies; requires Python 3.10 or newer.
+Running shells hold their own copy of history and may overwrite the cleaned file on exit. nokic takes the same lock that zsh uses and warns if other interactive shells are open. The safest moment is right after closing the other terminals.
 
-## Checks
+## Summary and status
 
-- Splitting an amount three ways must place the leftover cent somewhere.
-- A symbol like $ is shared by many currencies.
-- Currencies have different minor units: JPY has none, KWD has three.
-- Floating-point arithmetic cannot represent most decimal cents exactly.
+It prints how many entries were read, kept and dropped, grouped by reason. Exit status is 0 after a successful rewrite or dry run and 1 if the file could not be parsed, in which case nothing is modified.
 
-## Command-line options
+## Ordering
 
-| Option | Effect |
-|---|---|
-| `--from-stdin` | take input on standard input |
-| `--no-output` | only the exit status matters |
-| `--stop` | halt after the first failing check |
-| `--json` | emit a JSON array of findings |
-| `--apply` | write fixes to a new file |
+Kept lines remain in their original relative order, positioned where their last use happened, so recent work still sits near the end.
 
-## Not supported
+## Frequency report
 
-No automatic repair of broken amounts; they are listed instead.
+`--stats` prints the twenty most repeated commands before removal. It is a surprisingly useful list of candidates for aliases, and of habits such as checking the same service status forty times a day.
 
-## Common questions
+## Merging machines
 
-**Large inputs?**
-It reads amounts incrementally, so memory use stays low.
+When merging, entries are interleaved by their recorded time, so the combined file reads as a single timeline. Files without timestamps are appended in the order given, placed before the current file so that local habits stay most recent. Machine specific paths are not rewritten.
 
-**Same input, same output?**
-Yes, byte for byte.
+## Undo
 
-**CI friendly?**
-Yes; exit status plus optional JSON.
+`--restore` lists the backups with their entry counts and puts the chosen one back, after first saving the current file in the same way. Backups older than ninety days are mentioned but never deleted automatically.
 
-**Does it touch the original monetary amounts?**
-Never. Fixes, if requested, go to a new file.
+## Installing
 
-
-## Reporting issues
-
-Pull requests should add a test that fails before the fix.
-
-## Reference
-
-Rounding rules (half-even vs half-up) change totals. ISO 4217 codes change when currencies are redenominated. Splitting an amount three ways must place the leftover cent somewhere. A symbol like $ is shared by many currencies. Currencies have different minor units: JPY has none, KWD has three. Floating-point arithmetic cannot represent most decimal cents exactly.
-
-## Example run
-
-```
-[FIXABLE] jukac amount=1 rounding rules (half-even vs half-up) change totals
-[WARN] jukac amount=2 ISO 4217 codes change when currencies are redenominated
-[WARN] jukac amount=3 splitting an amount three ways must place the leftover cent 
-[FIXABLE] jukac amount=4 a symbol like $ is shared by many currencies
-[OK] jukac amount=5 currencies have different minor units: JPY has none, KWD has
-```
-
-## How it is tested
-
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
-
-## Principles
-
-Everything is a command-line option. Results on stdout, errors on stderr. Unclear input is flagged rather than interpreted.
-
-## Releases
-
-- 0.1.0 published as a GitHub release.
+Copy the script anywhere on your path and, if you like, call it from your shell's logout file so that tidying happens without thought. Use `--quiet` there to keep the session exit silent. Nothing else in your shell setup changes.
